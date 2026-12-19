@@ -338,7 +338,7 @@ export class BrowserUiBackend {
     if (node.kind === NodeKind.Toggle) { const input = element.querySelector("input")!; input.checked = node.checked; input.disabled = !node.enabled; element.querySelector("span")!.textContent = node.label; }
     if (node.kind === NodeKind.Slider) {
       const input = element.querySelector("input")!;
-      input.min = String(node.minValue); input.max = String(node.maxValue); input.step = String(node.step);
+      input.min = String(node.minValue); input.max = String(node.maxValue); input.step = String(authoredStep(node.step));
       if (document.activeElement !== input) input.value = String(node.value);
       // Deliberately NOT gated by the focused-input guard above:
       // the readout has no focus semantics of its own, so gating it
@@ -578,6 +578,12 @@ function darker(color: Color, amount: number): Color {
   const channel = (value: number) => Math.trunc(factor * value);
   return { r: channel(color.r), g: channel(color.g), b: channel(color.b), a: color.a };
 }
+
+// The wire carries a step as a 32-bit float, so an authored 0.001 arrives as
+// 0.0010000000474974513. A range input only reaches whole steps from its
+// minimum, and that excess costs it the last one: 1 to 2 stops at 1.999. Seven
+// significant digits are all a 32-bit float holds, so this is the step as authored.
+function authoredStep(step: number): number { return Number(step.toPrecision(7)); }
 
 // Shared formatter, called from both the Slider create-path `input`
 // listener and the Slider `updateControl` branch, so the two update sites

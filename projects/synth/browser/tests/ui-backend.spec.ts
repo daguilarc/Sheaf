@@ -2135,6 +2135,25 @@ test("shows the formatted initial value", async ({ page }) => {
   await expect(page.locator('[data-synth-node-id="slider"] output')).toHaveText("0.50");
 });
 
+// 0.001 and 0.1 both round up as 32-bit floats, which costs an uncorrected
+// range input its last step.
+for (const { minValue, maxValue, step } of [{ minValue: 1, maxValue: 2, step: 0.001 }, { minValue: 0, maxValue: 1, step: 0.1 }]) {
+  test(`reaches its maximum from ${minValue} to ${maxValue} in steps of ${step}`, async ({ page }) => {
+    const bytes = makeCommandBuffer([
+      { id: "root", kind: NodeKind.Root, bounds: [0, 0, 200, 40], children: ["slider"] },
+      { id: "slider", kind: NodeKind.Slider, bounds: [0, 0, 160, 20], value: minValue, minValue, maxValue, step },
+    ]);
+    await page.goto("http://127.0.0.1:4173/public/index.html");
+    await page.evaluate(async (bytes) => {
+      const { BrowserUiBackend } = await import("../dist/src/" + "ui.js");
+      new BrowserUiBackend(document.querySelector("#synth-root")!).renderFrame(new Uint8Array(bytes).buffer);
+    }, Array.from(new Uint8Array(bytes)));
+    const input = page.locator('[data-synth-node-id="slider"] input');
+    await input.press("End");
+    await expect(input).toHaveValue(String(maxValue));
+  });
+}
+
 test("follows a wire value update", async ({ page }) => {
   const updatedFrame = makeCommandBuffer([
     { id: "root", kind: NodeKind.Root, bounds: [0, 0, 200, 40], children: ["slider"] },
