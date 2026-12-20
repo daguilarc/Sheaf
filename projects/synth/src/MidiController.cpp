@@ -233,6 +233,7 @@ const char* MessageTypeName(MessageIn::Type type) {
     // Classified with AppAction: ParseMessageType below has no "appCommand"
     // string, so a profile that reads this name back always becomes
     // AppAction, never AppCommand -- no controller profile can name it.
+    case MessageIn::Type::AppActionTurn:
     case MessageIn::Type::AppCommand:
         return "appAction";
     case MessageIn::Type::HoldDrill:
@@ -754,6 +755,16 @@ void EncoderMidiInProcessor::Process(const BasicMidi& midi) {
                 } else if (const std::optional<int> ticks = DecodeTicks(midi.GetValue())) {
                     Push(MessageIn::TempoBpmIncDec(NextTimestamp(),
                                                    static_cast<float>(*ticks) * kTempoBpmPerEncoderDetent));
+                }
+                return;
+            }
+            if (shift_ != nullptr && shift_->held && mapping->shiftedJob == EncoderShiftedJob::AppAction) {
+                if (config_.mode == EncoderMode::Absolute) {
+                    Push(MessageIn::AppAction(NextTimestamp(), mapping->shiftedAppActionIx,
+                                              AbsoluteEncoderByteToNormalized(midi.GetValue())));
+                } else if (const std::optional<int> ticks = DecodeTicks(midi.GetValue())) {
+                    Push(MessageIn::AppActionTurn(NextTimestamp(), mapping->shiftedAppActionIx,
+                                                  static_cast<float>(*ticks)));
                 }
                 return;
             }
@@ -1934,6 +1945,7 @@ SystemMessageOutputState SystemMessageOutputInfo::Evaluate(const MessageIn& mess
     case MessageIn::Type::SetSceneBlend:
     case MessageIn::Type::SelectGrid:
     case MessageIn::Type::AppAction:
+    case MessageIn::Type::AppActionTurn:
     case MessageIn::Type::AppCommand:
     case MessageIn::Type::HoldDrill:
     case MessageIn::Type::Shift:
@@ -2299,6 +2311,9 @@ JSON ToJSON(JsonArena& arena, const EncoderMidiMapping& value) {
         json.SetNew("shiftedJob", arena.String("sceneBlend"));
     } else if (value.shiftedJob == EncoderShiftedJob::TempoBpm) {
         json.SetNew("shiftedJob", arena.String("tempoBpm"));
+    } else if (value.shiftedJob == EncoderShiftedJob::AppAction) {
+        json.SetNew("shiftedJob", arena.String("appAction"));
+        json.SetNew("shiftedAppAction", arena.String(value.shiftedAppAction.c_str()));
     }
     return json;
 }
@@ -2322,6 +2337,13 @@ bool FromJSON(JSON json, EncoderMidiMapping& value) {
             parsed.shiftedJob = EncoderShiftedJob::SceneBlend;
         } else if (shiftedJobValue == "tempoBpm") {
             parsed.shiftedJob = EncoderShiftedJob::TempoBpm;
+        } else if (shiftedJobValue == "appAction") {
+            const JSON action = json.Get("shiftedAppAction");
+            if (!IsString(action) || std::string_view(action.StringValue()).empty()) {
+                return false;
+            }
+            parsed.shiftedJob = EncoderShiftedJob::AppAction;
+            parsed.shiftedAppAction = action.StringValue();
         } else {
             return false;
         }
@@ -2509,6 +2531,7 @@ JSON ToJSON(JsonArena& arena, const MessageIn& value) {
     // (see MessageTypeName), so this arm is unreached by any real
     // association; appActionIx is not persisted -- an app's action list can
     // reorder between runs, so only the type name round-trips.
+    case MessageIn::Type::AppActionTurn:
     case MessageIn::Type::AppCommand:
         return json;
     case MessageIn::Type::ParamIncDec:
@@ -2587,6 +2610,7 @@ bool FromJSON(JSON json, MessageIn& value) {
     // ParseMessageType never produces AppCommand (no controller profile can
     // name it), so this arm is unreached; appActionIx round-trips as 0 --
     // ToJSON never wrote it.
+    case MessageIn::Type::AppActionTurn:
     case MessageIn::Type::AppCommand:
         value = parsed;
         return true;

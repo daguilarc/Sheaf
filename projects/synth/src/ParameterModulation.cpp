@@ -3397,6 +3397,14 @@ ParameterMessageOut ParameterMessageOut::AppEncoderPress(std::size_t slotIx, std
     return message;
 }
 
+ParameterMessageOut ParameterMessageOut::AppActionTurn(std::size_t appActionIx, float detents) {
+    ParameterMessageOut message;
+    message.type = Type::AppActionTurn;
+    message.appActionIx = appActionIx;
+    message.value = detents;
+    return message;
+}
+
 ParameterMessageOutBus::ParameterMessageOutBus(std::size_t capacity)
     : queue_(capacity == 0 ? 1 : capacity) {}
 
@@ -4503,6 +4511,15 @@ MessageIn MessageIn::AppCommand(std::uint64_t timestamp, std::size_t command, fl
     return message;
 }
 
+MessageIn MessageIn::AppActionTurn(std::uint64_t timestamp, std::size_t appActionIx, float detents) {
+    MessageIn message;
+    message.timestamp = timestamp;
+    message.type = Type::AppActionTurn;
+    message.appActionIx = appActionIx;
+    message.delta = detents;
+    return message;
+}
+
 MessageInBus::MessageInBus(ParameterManager* manager, std::size_t capacity)
     : manager_(manager),
       queue_(capacity == 0 ? 1 : capacity) {}
@@ -4681,6 +4698,11 @@ void MessageInBus::Apply(const MessageIn& message) {
     case MessageIn::Type::AppAction:
         if (appActionOut_ != nullptr) {
             appActionOut_->Push(ParameterMessageOut::AppAction(message.appActionIx, message.value));
+        }
+        break;
+    case MessageIn::Type::AppActionTurn:
+        if (appActionOut_ != nullptr) {
+            appActionOut_->Push(ParameterMessageOut::AppActionTurn(message.appActionIx, message.delta));
         }
         break;
     case MessageIn::Type::HoldDrill:

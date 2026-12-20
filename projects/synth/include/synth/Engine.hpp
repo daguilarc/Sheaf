@@ -603,6 +603,14 @@ public:
                     }
                     continue;
                 }
+                if (parameterMessage.type == ParameterMessageOut::Type::AppActionTurn) {
+                    if (parameterMessage.appActionIx < midiCatalog_.actions.size()) {
+                        const MidiAppAction& action = midiCatalog_.actions[parameterMessage.appActionIx];
+                        app_.PortableSurface().DispatchAction(ui::Action::WithValue(
+                            action.turnAction, std::to_string(static_cast<int>(parameterMessage.value))));
+                    }
+                    continue;
+                }
                 if (parameterMessage.type == ParameterMessageOut::Type::AppEncoderPress) {
                     ui::Action dispatched = ui::Action::WithValue(midiCatalog_.encoderPressAction,
                                                                     std::to_string(parameterMessage.position));
@@ -1266,7 +1274,9 @@ private:
     // it does not have is dropped from the copy, logged once by name. A
     // shifted press is resolved by its own (shiftedAppAction,
     // shiftedAppActionValue) pair; when the catalog does not have it, only
-    // the shifted press is cleared from the copy -- the row itself stays.
+    // the shifted press is cleared from the copy -- the row itself stays. An
+    // encoder turn's shifted app action resolves the same way, and needs the
+    // catalog's action to declare a turnAction.
     void ResolveAppActionsAgainstCatalog(MidiControllerProfileConfig& config) {
         for (auto it = config.systemMessages.begin(); it != config.systemMessages.end();) {
             if (it->press.type != MessageIn::Type::AppAction) {
@@ -1290,6 +1300,21 @@ private:
                 INFO("RebuildMidiProcessors: dropping unresolved app action action=%s value=%s",
                      it->appAction.c_str(), it->appActionValue.c_str());
                 it = config.systemMessages.erase(it);
+            }
+        }
+        if (config.encoderInput.has_value()) {
+            for (EncoderMidiMapping& turn : config.encoderInput->turns) {
+                if (turn.shiftedJob != EncoderShiftedJob::AppAction) {
+                    continue;
+                }
+                const auto ix = FindMidiAppAction(midiCatalog_, turn.shiftedAppAction, "");
+                if (ix && !midiCatalog_.actions[*ix].turnAction.empty()) {
+                    turn.shiftedAppActionIx = *ix;
+                } else {
+                    INFO("RebuildMidiProcessors: clearing unresolved shifted turn action=%s",
+                         turn.shiftedAppAction.c_str());
+                    turn.shiftedJob = EncoderShiftedJob::None;
+                }
             }
         }
         if (config.analogInput.has_value()) {

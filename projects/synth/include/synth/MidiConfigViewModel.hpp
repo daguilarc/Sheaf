@@ -180,9 +180,8 @@ struct MidiMappingRowVM {
         GridYMin,
         GridYMax,
         // A system row's shifted job, an index into ShiftCatalog() (0 =
-        // none); or an encoder turn row's shifted job, an index into that
-        // row's own fixed three-entry catalog (0 = none, 1 = Scene Blend,
-        // 2 = BPM -- see EncoderShiftedJob). Shown only when the row
+        // none); or an encoder turn row's shifted job, an index into
+        // EncoderTurnShiftedJobLabels(). Shown only when the row
         // dropdown offers Shift.
         ShiftAction,
         // AnalogBlock's first gesture, in place of BlockStartArg (analog
@@ -267,6 +266,9 @@ struct UISystemMessageChoice {
     std::string appAction;
     std::string appActionValue;
     std::size_t appActionIx = 0;
+    // Whether a relative encoder turn can drive this action
+    // (MidiAppAction::turnAction is set).
+    bool turnable = false;
 };
 
 const std::vector<UISystemMessageChoice>& UISystemMessageCatalog();
@@ -346,13 +348,10 @@ bool FieldIsInteger(MidiMappingRowVM::Field field);
 // ApplyMappingEdit and RowFieldValue use these catalog indices.
 const std::vector<std::string>& EncoderModeCatalog();
 
-// Display names for every EncoderShiftedJob, in declaration order
-// (MidiController.hpp: index 0 == None, index 1 == SceneBlend). The single
-// definition of a turn's shifted-job choice list: the Controllers page's
-// ShiftAction combo (ControllersPageUI.hpp) reads its names, and
-// ApplyMappingEdit's ShiftAction case bounds an edit by its size. Both that
-// case and EncoderTurnShiftedJobIndex map a choice index to an
-// EncoderShiftedJob by declaration order, so the list stays in that order.
+// Display names for the EncoderShiftedJobs every app has, in declaration
+// order (MidiController.hpp: 0 == None, 1 == SceneBlend, 2 == TempoBpm).
+// MidiConfigViewModel::EncoderTurnShiftedJobLabels() is the whole list a
+// Controllers page offers: these, then the app's own turnable actions.
 const std::vector<std::string>& EncoderShiftedJobCatalog();
 
 // Display names for MidiControlType in declaration order (0 = Cc,
@@ -573,14 +572,18 @@ public:
 
     // The Field::ShiftAction counterpart to ShiftChoiceIndex() above, for an
     // encoder TURN row instead of a system row: looks up the row's current
-    // shifted job as an index into that field's own fixed three-entry
-    // catalog (0 = none, 1 = Scene Blend, 2 = BPM -- see EncoderShiftedJob),
+    // shifted job as an index into EncoderTurnShiftedJobLabels() below,
     // so a JUCE combo
     // box can preselect it without going through ShiftCatalog(), which
     // answers only for system rows. Returns -1 for a non-Encoders section,
     // an out-of-range (controllerIx, rowIx), or a row that is not an
     // encoder turn Individual row (a push, a block, or a config-level row).
     int EncoderTurnShiftedJobIndex(std::size_t controllerIx, MidiConfigSection section, std::size_t rowIx) const;
+
+    // Every shifted job an encoder turn row offers, in choice order:
+    // EncoderShiftedJobCatalog(), then the label of each AnalogActionCatalog()
+    // entry an encoder can turn.
+    std::vector<std::string> EncoderTurnShiftedJobLabels() const;
 
     // Looks up a system Block row's current message type as an index into
     // BlockableMessageCatalog(), so a JUCE combo box can preselect the row's
@@ -871,6 +874,9 @@ private:
     // drift apart, and every reader of "does this app offer Shift" reads
     // this one field instead of rescanning messageCatalog_.
     bool messageCatalogOffersShift_ = MessageCatalogOffersShift(UISystemMessageCatalog());
+    // The AnalogActionCatalog() entries an encoder can turn, in order.
+    std::vector<const UISystemMessageChoice*> TurnableActions() const;
+
     std::vector<UISystemMessageChoice> analogActionCatalog_;
     std::optional<std::size_t> gestureCount_;
     // Empty means "use the default registry"; Layouts() resolves that

@@ -2268,14 +2268,11 @@ private:
             {
                 if (section == MidiConfigSection::Encoders)
                 {
-                    // An encoder turn's shifted job is its own fixed
-                    // three-entry catalog (none, Scene Blend, BPM), not a
+                    // An encoder turn's shifted job has its own list, not a
                     // system message target, so it neither reads
-                    // ShiftCatalog() nor
-                    // selects through ShiftChoiceIndex() -- see
-                    // EncoderTurnShiftedJobIndex() and EncoderShiftedJobCatalog().
+                    // ShiftCatalog() nor selects through ShiftChoiceIndex().
                     std::vector<ui::ControlOption> options;
-                    const auto& shiftedJobCatalog = EncoderShiftedJobCatalog();
+                    const std::vector<std::string> shiftedJobCatalog = vm.EncoderTurnShiftedJobLabels();
                     for (int ix = 0; ix < static_cast<int>(shiftedJobCatalog.size()); ++ix)
                     {
                         options.push_back({std::to_string(ix), shiftedJobCatalog[static_cast<std::size_t>(ix)]});

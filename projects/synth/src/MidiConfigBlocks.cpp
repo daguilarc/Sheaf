@@ -158,6 +158,7 @@ SystemMessageSortKey ComputeSystemMessageSortKey(const MidiControllerSystemMessa
         case MessageIn::Type::ParamSetAbsoluteOnBank:
             break;
         case MessageIn::Type::AppAction:
+        case MessageIn::Type::AppActionTurn:
         case MessageIn::Type::AppCommand:
             // No controller profile can produce an AppCommand press
             // (UISystemMessageForAssociation never maps one), so this arm

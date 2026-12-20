@@ -47,6 +47,7 @@ std::optional<std::size_t> PrimaryMessageArg(const MessageIn& message) {
         case MessageIn::Type::SelectGrid:
         case MessageIn::Type::ParamSetAbsoluteOnBank:
         case MessageIn::Type::AppAction:
+        case MessageIn::Type::AppActionTurn:
         case MessageIn::Type::AppCommand:
         case MessageIn::Type::HoldDrill:
         case MessageIn::Type::Shift:
@@ -94,6 +95,7 @@ bool SetPrimaryMessageArg(MessageIn& message, std::size_t arg) {
         case MessageIn::Type::SelectGrid:
         case MessageIn::Type::ParamSetAbsoluteOnBank:
         case MessageIn::Type::AppAction:
+        case MessageIn::Type::AppActionTurn:
         case MessageIn::Type::AppCommand:
         case MessageIn::Type::HoldDrill:
         case MessageIn::Type::Shift:
@@ -195,6 +197,7 @@ UISystemMessage UISystemMessageForAssociation(const MidiControllerSystemMessageA
         case MessageIn::Type::ParamSetAbsoluteOnBank:
             return UISystemMessage::Clock;
         case MessageIn::Type::AppAction:
+        case MessageIn::Type::AppActionTurn:
         case MessageIn::Type::AppCommand:
             // No controller profile can produce an AppCommand press, so
             // this arm is unreached by any real association; it joins
@@ -385,7 +388,8 @@ const std::vector<std::string>& EncoderModeCatalog() {
 
 const std::vector<std::string>& EncoderShiftedJobCatalog() {
     // All EncoderShiftedJob choices, in declaration order (MidiController.hpp):
-    // 0 = None, 1 = SceneBlend, 2 = TempoBpm.
+    // 0 = None, 1 = SceneBlend, 2 = TempoBpm. AppAction is left out: the app's
+    // turnable actions stand for it (EncoderTurnShiftedJobLabels).
     static const std::vector<std::string> catalog = {"(none)", "Scene Blend", "BPM"};
     return catalog;
 }
@@ -589,7 +593,8 @@ std::vector<UISystemMessageChoice> MakeAnalogAppActionChoices(const MidiAppCatal
                                                  .message = UISystemMessage::AppAction,
                                                  .appAction = action.action,
                                                  .appActionValue = action.value,
-                                                 .appActionIx = ix});
+                                                 .appActionIx = ix,
+                                                 .turnable = !action.turnAction.empty()});
     }
     return choices;
 }
@@ -795,6 +800,7 @@ std::string DescribeMessage(const MessageIn& message) {
         case MessageIn::Type::ParamSetAbsoluteOnBank:
             break;
         case MessageIn::Type::AppAction:
+        case MessageIn::Type::AppActionTurn:
         case MessageIn::Type::AppCommand:
             // No controller profile can produce an AppCommand press, so
             // this arm is unreached by any real association; it joins
@@ -2113,7 +2119,34 @@ int MidiConfigViewModel::EncoderTurnShiftedJobIndex(std::size_t controllerIx, Mi
     if (mapping == nullptr) {
         return -1;
     }
+    if (mapping->shiftedJob == EncoderShiftedJob::AppAction) {
+        const std::vector<const UISystemMessageChoice*> turnable = TurnableActions();
+        for (std::size_t ix = 0; ix < turnable.size(); ++ix) {
+            if (turnable[ix]->appAction == mapping->shiftedAppAction) {
+                return static_cast<int>(EncoderShiftedJobCatalog().size() + ix);
+            }
+        }
+        return -1;
+    }
     return static_cast<int>(mapping->shiftedJob);
+}
+
+std::vector<const UISystemMessageChoice*> MidiConfigViewModel::TurnableActions() const {
+    std::vector<const UISystemMessageChoice*> turnable;
+    for (const UISystemMessageChoice& choice : analogActionCatalog_) {
+        if (choice.turnable) {
+            turnable.push_back(&choice);
+        }
+    }
+    return turnable;
+}
+
+std::vector<std::string> MidiConfigViewModel::EncoderTurnShiftedJobLabels() const {
+    std::vector<std::string> labels = EncoderShiftedJobCatalog();
+    for (const UISystemMessageChoice* choice : TurnableActions()) {
+        labels.push_back(choice->label);
+    }
+    return labels;
 }
 
 int MidiConfigViewModel::BlockMessageTypeIndex(std::size_t controllerIx, MidiConfigSection section,
@@ -2865,11 +2898,19 @@ bool MidiConfigViewModel::ApplyMappingEdit(std::size_t controllerIx, MidiConfigS
                     fieldValid = true;
                     break;
                 case Field::ShiftAction:
-                    if (!IsIntegerInRange(value, 0.0, static_cast<double>(EncoderShiftedJobCatalog().size() - 1))) {
+                    if (!IsIntegerInRange(value, 0.0, static_cast<double>(EncoderTurnShiftedJobLabels().size() - 1))) {
                         validationError = "shift action index out of range";
                         break;
                     }
-                    mapping->shiftedJob = static_cast<EncoderShiftedJob>(static_cast<int>(value));
+                    if (const auto choiceIx = static_cast<std::size_t>(value);
+                        choiceIx < EncoderShiftedJobCatalog().size()) {
+                        mapping->shiftedJob = static_cast<EncoderShiftedJob>(choiceIx);
+                        mapping->shiftedAppAction.clear();
+                    } else {
+                        mapping->shiftedJob = EncoderShiftedJob::AppAction;
+                        mapping->shiftedAppAction =
+                            TurnableActions()[choiceIx - EncoderShiftedJobCatalog().size()]->appAction;
+                    }
                     fieldValid = true;
                     break;
                 default:

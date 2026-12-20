@@ -232,6 +232,11 @@ enum class EncoderShiftedJob {
     // Appended after SceneBlend so every existing enumerator keeps its
     // ordinal.
     TempoBpm,
+    // Appended after TempoBpm for the same reason. The turn drives the app
+    // action EncoderMidiMapping::shiftedAppAction names: a relative turn
+    // dispatches that action's MidiAppAction::turnAction, an absolute one its
+    // analog range.
+    AppAction,
 };
 
 struct EncoderMidiMapping {
@@ -239,6 +244,11 @@ struct EncoderMidiMapping {
     std::size_t slotIx = 0;
     std::size_t position = 0;
     EncoderShiftedJob shiftedJob = EncoderShiftedJob::None;
+    // Set only when shiftedJob is AppAction: the action's name (its value is
+    // always empty), resolved to an index on rebuild the way
+    // AnalogAppActionMapping's is.
+    std::string shiftedAppAction = {};
+    std::size_t shiftedAppActionIx = 0;
 };
 
 // The tempo step one encoder detent is worth, in BPM: 1.0 BPM per detent,

@@ -26,6 +26,10 @@ struct MidiAppAction {
     std::optional<std::pair<float, float>> analogRange;
                              // set: an analog control drives it, and the
                              // dispatched value is min + v * (max - min)
+    std::string turnAction = {};
+                             // set: a relative encoder turn drives it too, by
+                             // dispatching this ui::Action name with the
+                             // signed detent count as its value
 };
 
 struct MidiAppDeviceDefault {

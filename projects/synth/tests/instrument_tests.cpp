@@ -795,6 +795,42 @@ TEST_CASE(ShiftHeldAbsoluteTurnSetsTheTempoAcrossTheRange) {
     REQUIRE_TRUE(clock.TempoBpm() == 300.0);
 }
 
+TEST_CASE(ShiftHeldTurnDrivesItsAppActionByDetentsOrByPosition) {
+    for (const synth::EncoderMode mode : {synth::EncoderMode::Signed7Bit, synth::EncoderMode::Absolute}) {
+        synth::MessageInBus bus(nullptr, 16);
+        auto config = MakeShiftedTempoEncoderProfileConfig(mode);
+        config.encoderInput->turns[0].shiftedJob = synth::EncoderShiftedJob::AppAction;
+        config.encoderInput->turns[0].shiftedAppAction = "app.amount";
+        config.encoderInput->turns[0].shiftedAppActionIx = 7;
+        auto chain = synth::CreateMidiControllerProfile(
+            config, &bus, nullptr, static_cast<synth::ParameterManager::UIState*>(nullptr), [] { return 512; });
+
+        chain.input->Process(synth::BasicMidi::CC(0, 0, 30, 127));  // shift on: pushes nothing
+        REQUIRE_TRUE(bus.Size() == 0);
+        const bool relative = mode == synth::EncoderMode::Signed7Bit;
+        chain.input->Process(synth::BasicMidi::CC(0, 0, 1, relative ? 62 : 127));  // two detents back, or the top
+        REQUIRE_TRUE(bus.Size() == 1);
+        synth::MessageIn turned;
+        REQUIRE_TRUE(bus.Pop(turned, std::numeric_limits<std::uint64_t>::max()));
+        REQUIRE_TRUE(turned.appActionIx == 7);
+        if (relative) {
+            REQUIRE_TRUE(turned.type == synth::MessageIn::Type::AppActionTurn);
+            REQUIRE_TRUE(turned.delta == -2.0f);
+        } else {
+            REQUIRE_TRUE(turned.type == synth::MessageIn::Type::AppAction);
+            REQUIRE_TRUE(turned.value == 1.0f);
+        }
+
+        chain.input->Process(synth::BasicMidi::CC(0, 0, 30, 0));  // shift off
+        chain.input->Process(synth::BasicMidi::CC(0, 0, 1, 65));  // the ordinary turn again
+        synth::MessageIn ordinary;
+        REQUIRE_TRUE(bus.Pop(ordinary, std::numeric_limits<std::uint64_t>::max()));
+        REQUIRE_TRUE(ordinary.type != synth::MessageIn::Type::AppActionTurn);
+        REQUIRE_TRUE(ordinary.type != synth::MessageIn::Type::AppAction);
+        REQUIRE_TRUE(ordinary.position == 4);
+    }
+}
+
 TEST_CASE(HoldDrillDrillsAShiftedTurnWhileBothAreHeld) {
     synth::MessageInBus bus(nullptr, 16);
     auto config = MakeShiftedEncoderProfileConfig(synth::EncoderMode::Signed7Bit);
@@ -2048,18 +2084,23 @@ TEST_CASE(EncoderTurnJsonRoundTripsShiftedJobAndRejectsAnUnknownOne) {
     config.turns.push_back({.control = {.channel = 0, .cc = 1}, .slotIx = 0, .position = 1});
     config.turns.push_back({.control = {.channel = 0, .cc = 2}, .slotIx = 0, .position = 2,
                             .shiftedJob = synth::EncoderShiftedJob::TempoBpm});
+    config.turns.push_back({.control = {.channel = 0, .cc = 3}, .slotIx = 0, .position = 3,
+                            .shiftedJob = synth::EncoderShiftedJob::AppAction,
+                            .shiftedAppAction = "app.amount"});
 
     synth::JsonArena arena(1024 * 1024);
     const synth::JSON json = synth::ToJSON(arena, config);
     const synth::JSON turns = json.Get("turns");
-    REQUIRE_TRUE(turns.Size() == 3);
+    REQUIRE_TRUE(turns.Size() == 4);
     REQUIRE_TRUE(JsonObjectHasKey(turns.GetAt(0), "shiftedJob"));
     REQUIRE_TRUE(!JsonObjectHasKey(turns.GetAt(1), "shiftedJob"));
     REQUIRE_TRUE(JsonObjectHasKey(turns.GetAt(2), "shiftedJob"));
 
     synth::EncoderMidiInConfig loaded;
     REQUIRE_TRUE(synth::FromJSON(json, loaded));
-    REQUIRE_TRUE(loaded.turns.size() == 3);
+    REQUIRE_TRUE(loaded.turns.size() == 4);
+    REQUIRE_TRUE(loaded.turns[3].shiftedJob == synth::EncoderShiftedJob::AppAction);
+    REQUIRE_TRUE(loaded.turns[3].shiftedAppAction == "app.amount");
     REQUIRE_TRUE(loaded.turns[0].shiftedJob == synth::EncoderShiftedJob::SceneBlend);
     REQUIRE_TRUE(loaded.turns[1].shiftedJob == synth::EncoderShiftedJob::None);
     REQUIRE_TRUE(loaded.turns[2].shiftedJob == synth::EncoderShiftedJob::TempoBpm);
@@ -2075,6 +2116,11 @@ TEST_CASE(EncoderTurnJsonRoundTripsShiftedJobAndRejectsAnUnknownOne) {
 
     synth::EncoderMidiMapping target;
     target.position = 42;
+    REQUIRE_TRUE(!synth::FromJSON(badTurn, target));
+    REQUIRE_TRUE(target.position == 42);
+
+    // So does an app action job that names no action.
+    badTurn.SetNew("shiftedJob", badArena.String("appAction"));
     REQUIRE_TRUE(!synth::FromJSON(badTurn, target));
     REQUIRE_TRUE(target.position == 42);
 }

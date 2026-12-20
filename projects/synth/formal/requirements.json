@@ -191,15 +191,15 @@
   ],
   "sources": {
     "include/synth/RateSeparatedParameters.hpp": "c9042338e0a6e1fbc4f0eac0a41028d2c83a86bbbaf3e45a55bac74ae07c9f2e",
-    "include/synth/ParameterModulation.hpp": "d59d29cc8ff6cecc08b07ce96811d104cbf01aebf250a065eb4f208205ae5df7",
-    "src/ParameterModulation.cpp": "cd0cda8a6735912ce87d3044740573a52af4827b730e85df6ecb12b10f3af733",
+    "include/synth/ParameterModulation.hpp": "de6918ae3ac216d666bcd99befcc2c1036ccc9ec992efc202b42ee2dff2920d3",
+    "src/ParameterModulation.cpp": "f473ca604f463be8c3a1e104713646d0df845da5fddddba8d52a4cfecf27ea8e",
     "include/synth/DspFilters.hpp": "0a9a508f2106150d633bbad2fd7dfc93f5df2c8b77108d06b196016e6f1cf829",
     "../../../../app/FroggersModulation.hpp": "572aa73c139f7c53fcdd312c1747b53bab6aa52dc90c81957975bc485c2aac76",
     "include/synth/DspMath.hpp": "ea9bd21b615ae5b6d87f7d41a543eac589a9666690a27c3930c7b2ad1598b031",
     "formal/support/source_filter_coefficients.cpp": "aadbc78b86eeec98386f2e00374db2ff5335d1a97bbf6ff1eff3d293fce53c06",
     "include/synth/DspBuffers.hpp": "27f0be7187a2cbc7c67ff22b2e1514b76ff81a83aeb2e360ab824fd9f2d4a4f1",
     "../../../../app/dsp/Fuegoize.hpp": "8eb8b85026d5e1adfd17895d041eaabcdf57ad731619a5c838491f22da5f49b3",
-    "../../../../app/vst/FroggersPluginProcessor.cpp": "ba31666a4263424aa1cccac7cc52d34cbe23676e9fad103e925fa2a48da05668",
+    "../../../../app/vst/FroggersPluginProcessor.cpp": "46478276474f69ba337041d95287d2dcc7d8e826896f5575778b7726e9960a7f",
     "include/synth/DspRateConversion.hpp": "8b8b15b11638400a49800a834e85e89056535ec678aa07eaa6d47fb2c0d6074f"
   },
   "contracts": [

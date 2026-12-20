@@ -910,6 +910,7 @@ struct ParameterMessageOut {
         ParameterStorageBatchNeeded,
         AppAction,
         AppEncoderPress,
+        AppActionTurn,
     };
 
     Type type = Type::ParameterStorageBatchNeeded;
@@ -924,6 +925,7 @@ struct ParameterMessageOut {
                                                            std::size_t minimumAdditionalParameters);
     static ParameterMessageOut AppAction(std::size_t appActionIx, float value);
     static ParameterMessageOut AppEncoderPress(std::size_t slotIx, std::size_t position);
+    static ParameterMessageOut AppActionTurn(std::size_t appActionIx, float detents);
 };
 
 class ParameterMessageOutBus {
@@ -1219,6 +1221,11 @@ struct MessageIn {
         // forwards to the message thread for the app's PortableSurface to
         // dispatch.
         AppCommand,
+        // Appended after AppCommand so every existing enumerator keeps its
+        // ordinal. A relative encoder turn aimed at an app action: the
+        // resolved appActionIx and the signed detent count in `delta`.
+        // Forwarded to the message thread like AppAction.
+        AppActionTurn,
     };
 
     std::uint64_t timestamp = 0;
@@ -1294,6 +1301,7 @@ struct MessageIn {
     static MessageIn TempoBpmIncDec(std::uint64_t timestamp, float deltaBpm);
     static MessageIn SetTempoBpmNormalized(std::uint64_t timestamp, float normalized);
     static MessageIn AppCommand(std::uint64_t timestamp, std::size_t command, float value);
+    static MessageIn AppActionTurn(std::uint64_t timestamp, std::size_t appActionIx, float detents);
 };
 
 class MessageInBus {

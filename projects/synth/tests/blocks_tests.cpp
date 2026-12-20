@@ -153,6 +153,7 @@ bool MessageInFullyEquivalent(const MessageIn& a, const MessageIn& b) {
             return a.gridSlotIx == b.gridSlotIx && a.gridIx == b.gridIx;
         case MessageIn::Type::AppAction:
             return a.appActionIx == b.appActionIx && a.value == b.value;
+        case MessageIn::Type::AppActionTurn:
         case MessageIn::Type::AppCommand:
             return a.command == b.command && a.value == b.value;
         case MessageIn::Type::HoldDrill:
