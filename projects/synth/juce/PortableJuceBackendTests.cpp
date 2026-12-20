@@ -855,7 +855,7 @@ Require(surface.lastAction.value == "b2", "combo dispatches refreshed option id"
                 0.0f,
                 1.0f,
                 0.01f,
-                synth::ui::Action::WithValue("controller.depth", "controller:depth"), {});
+                synth::ui::Action::WithValue("controller.depth", "controller:depth"), {}, " depth");
     valueSurface.tree = valueBuilder.Build(synth::ui::Bounds{0.0f, 0.0f, 320.0f, 240.0f});
 
     synth_juce::PortableComponent valueComponent(valueSurface);
@@ -891,6 +891,8 @@ Require(surface.lastAction.value == "b2", "combo dispatches refreshed option id"
     valueSlider->setValue(0.75, juce::sendNotificationSync);
     Require(valueSurface.lastAction.value.starts_with("controller:depth:"),
             "slider appends its value to its action prefix");
+    Require(valueSlider->getTextFromValue(0.75) == "0.75 depth", "a slider's readout carries its name after the number");
+    Require(valueSlider->getValueFromText("0.25 depth") == 0.25, "a typed readout still parses");
 }
 }
 

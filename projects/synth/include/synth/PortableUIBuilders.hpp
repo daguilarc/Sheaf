@@ -239,11 +239,13 @@ public:
                     float maxValue,
                     float step,
                     Action action,
-                    ControlStyle style) {
+                    ControlStyle style,
+                    std::string readoutSuffix = {}) {
         Node node;
         node.id = NodeId(std::move(id));
         node.kind = NodeKind::Slider;
         node.label = std::move(label);
+        node.text = std::move(readoutSuffix);
         node.value = value;
         node.minValue = minValue;
         node.maxValue = maxValue;

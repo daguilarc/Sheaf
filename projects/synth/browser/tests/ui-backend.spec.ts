@@ -813,6 +813,23 @@ test("keeps drag sensitivity synced to a transform applied by the host to an anc
   expect(Number(result[0].value.slice("axis:".length))).toBeCloseTo(0.0075, 10);
 });
 
+test("a slider's readout carries its name after the number, in a frame and mid-drag", async ({ page }) => {
+  const named = makeCommandBuffer([
+    { id: "root", kind: NodeKind.Root, bounds: [0, 0, 320, 160], children: ["tempo"] },
+    { id: "tempo", kind: NodeKind.Slider, bounds: [10, 10, 200, 28], text: " BPM", value: 120, minValue: 30, maxValue: 300, step: 1,
+      action: { name: "generic.slider", value: "" } },
+  ]);
+  await page.goto("http://127.0.0.1:4173/public/index.html");
+  await page.evaluate(async (bytes) => {
+    const { BrowserUiBackend } = await import("../dist/src/" + "ui.js");
+    new BrowserUiBackend(document.querySelector("#synth-root")!).renderFrame(new Uint8Array(bytes).buffer);
+  }, Array.from(new Uint8Array(named)));
+  const readout = page.locator('[data-synth-node-id="tempo"] output');
+  await expect(readout).toHaveText("120 BPM");
+  await page.locator('[data-synth-node-id="tempo"] input').fill("140");
+  await expect(readout).toHaveText("140 BPM");
+});
+
 test("preserves focused edits while a stale frame is rendered", async ({ page }) => {
   await page.goto("http://127.0.0.1:4173/public/index.html");
   await page.evaluate(async (bytes) => {

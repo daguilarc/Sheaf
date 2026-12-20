@@ -199,7 +199,7 @@ export class BrowserUiBackend {
       // `updateControl` only reaches the readout once the next
       // frame lands, which would otherwise leave it stale mid-drag.
       input.addEventListener("input", () => {
-        output.textContent = formatSliderValue(Number(input.value), element.synthNode?.step ?? node.step);
+        output.textContent = sliderReadout(element.synthNode ?? node, Number(input.value));
         this.dispatchValue(element, input.value);
       });
     }
@@ -344,7 +344,7 @@ export class BrowserUiBackend {
       // the readout has no focus semantics of its own, so gating it
       // the same way would freeze it mid-drag whenever the input is focused.
       const output = element.querySelector("output")!;
-      output.textContent = formatSliderValue(node.value, node.step);
+      output.textContent = sliderReadout(node, node.value);
       // The strip is carved out of the node's OWN height, so it must adapt to
       // it: a fixed 14px would overflow the wire-set bounds
       // on a node ≤14px tall, and `calc(100% - 14px)` would clamp the track to
@@ -627,6 +627,10 @@ function sliderDecimalPlaces(step: number): number {
 // trailing-zero-free output for them; see the byte-parity table for the
 // measured rows). This matches JUCE's traced output exactly rather than
 // deriving a plausible independent format.
+function sliderReadout(node: Node, value: number): string {
+  return formatSliderValue(value, node.step) + node.text;
+}
+
 function formatSliderValue(value: number, step: number): string {
   const places = sliderDecimalPlaces(step);
   return places > 0 ? value.toFixed(places) : String(value);

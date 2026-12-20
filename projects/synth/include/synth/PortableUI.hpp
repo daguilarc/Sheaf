@@ -253,6 +253,9 @@ struct Node {
     // sibling `Label` node like every other control's, and no placeholder
     // field replaces the retired meaning.
     std::string label;
+    // A Label's or StatusText's own text. For a Slider, what follows the
+    // number in its readout, its own leading space included: " BPM" makes a
+    // slider at 120 read "120 BPM". Empty leaves the bare number.
     std::string text;
     bool checked = false;
     bool selected = false;

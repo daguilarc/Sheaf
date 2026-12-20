@@ -1253,7 +1253,10 @@ private:
             {
                 auto slider = std::make_unique<juce::Slider>();
                 slider->setRange(node.minValue, node.maxValue, node.step);
-                slider->setTextBoxStyle(juce::Slider::TextBoxBelow, false, 56, 18);
+                // JUCE clips the box to the slider's own width.
+                const int suffixWidth =
+                    juce::GlyphArrangement::getStringWidthInt(juce::Label().getFont(), juce::String(node.text));
+                slider->setTextBoxStyle(juce::Slider::TextBoxBelow, false, 56 + suffixWidth, 18);
                 if (!node.label.empty())
                 {
                     slider->setName(node.label);
@@ -1447,6 +1450,7 @@ private:
             {
                 auto& slider = static_cast<juce::Slider&>(component);
                 slider.setRange(node.minValue, node.maxValue, node.step);
+                slider.setTextValueSuffix(node.text);
                 if (node.color.has_value())
                 {
                     slider.setColour(juce::Slider::trackColourId,
