@@ -224,8 +224,9 @@ struct MidiControlAddress {
     bool operator==(const MidiControlAddress& other) const = default;
 };
 
-// A turn's second job while its profile's Shift is held (smi-17). None is a
-// turn's only valid job while unshifted or on a push mapping.
+// A turn's second job while its profile's Shift is held (smi-17). A push
+// mapping may carry None or AppAction only: a push has no amount for the
+// others (Frogg3rs R46).
 enum class EncoderShiftedJob {
     None,
     SceneBlend,

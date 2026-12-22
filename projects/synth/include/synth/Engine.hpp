@@ -1316,6 +1316,20 @@ private:
                     turn.shiftedJob = EncoderShiftedJob::None;
                 }
             }
+            // A push's shifted app action is pressed, not turned, so it needs
+            // only to exist in the catalog.
+            for (EncoderMidiMapping& push : config.encoderInput->pushes) {
+                if (push.shiftedJob != EncoderShiftedJob::AppAction) {
+                    continue;
+                }
+                if (const auto ix = FindMidiAppAction(midiCatalog_, push.shiftedAppAction, "")) {
+                    push.shiftedAppActionIx = *ix;
+                } else {
+                    INFO("RebuildMidiProcessors: clearing unresolved shifted push action=%s",
+                         push.shiftedAppAction.c_str());
+                    push.shiftedJob = EncoderShiftedJob::None;
+                }
+            }
         }
         if (config.analogInput.has_value()) {
             std::vector<AnalogAppActionMapping>& appActions = config.analogInput->appActions;

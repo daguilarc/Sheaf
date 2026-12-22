@@ -831,6 +831,65 @@ TEST_CASE(ShiftHeldTurnDrivesItsAppActionByDetentsOrByPosition) {
     }
 }
 
+// An encoder push may carry an app action under Shift (Frogg3rs R46: Shift
+// and Crunchy's push press L∞P on the Twister). The action is sent when the
+// push goes down while Shift is held, as a side button's shifted press is;
+// its release sends nothing. With Shift released the push is the ordinary
+// push, and a push with no shifted job pushes the same with Shift held.
+TEST_CASE(an_encoder_push_sends_its_shifted_app_action_only_while_shift_is_held) {
+    synth::MessageInBus bus(nullptr, 16);
+    auto config = MakeShiftedEncoderProfileConfig(synth::EncoderMode::Signed7Bit);
+    config.encoderInput->pushes.push_back({.control = {.channel = 1, .cc = 1}, .slotIx = 0, .position = 4,
+                                           .shiftedJob = synth::EncoderShiftedJob::AppAction,
+                                           .shiftedAppAction = "app.page",
+                                           .shiftedAppActionIx = 9});
+    config.encoderInput->pushes.push_back({.control = {.channel = 1, .cc = 2}, .slotIx = 0, .position = 5});
+    auto chain = synth::CreateMidiControllerProfile(
+        config, &bus, nullptr, static_cast<synth::ParameterManager::UIState*>(nullptr), [] { return 512; });
+
+    synth::MessageIn message;
+    chain.input->Process(synth::BasicMidi::CC(0, 0, 30, 127));  // shift on: pushes nothing
+    REQUIRE_TRUE(bus.Size() == 0);
+    chain.input->Process(synth::BasicMidi::CC(0, 1, 1, 127));  // shifted push down
+    REQUIRE_TRUE(bus.Size() == 1);
+    REQUIRE_TRUE(bus.Pop(message, std::numeric_limits<std::uint64_t>::max()));
+    REQUIRE_TRUE(message.type == synth::MessageIn::Type::AppAction);
+    REQUIRE_TRUE(message.appActionIx == 9);
+    chain.input->Process(synth::BasicMidi::CC(0, 1, 1, 0));  // its release: nothing
+    REQUIRE_TRUE(bus.Size() == 0);
+
+    chain.input->Process(synth::BasicMidi::CC(0, 1, 2, 127));  // a push with no shifted job, shift held
+    REQUIRE_TRUE(bus.Pop(message, std::numeric_limits<std::uint64_t>::max()));
+    REQUIRE_TRUE(message.type == synth::MessageIn::Type::ParamPush);
+    REQUIRE_TRUE(message.position == 5);
+    chain.input->Process(synth::BasicMidi::CC(0, 1, 2, 0));
+
+    chain.input->Process(synth::BasicMidi::CC(0, 0, 30, 0));   // shift off
+    chain.input->Process(synth::BasicMidi::CC(0, 1, 1, 127));  // the ordinary push again
+    REQUIRE_TRUE(bus.Size() == 1);
+    REQUIRE_TRUE(bus.Pop(message, std::numeric_limits<std::uint64_t>::max()));
+    REQUIRE_TRUE(message.type == synth::MessageIn::Type::ParamPush);
+    REQUIRE_TRUE(message.position == 4);
+}
+
+// A push has no amount, so the scene blend and the tempo stay turn-only
+// shifted jobs; an app action is the one a push may carry.
+TEST_CASE(an_encoder_push_may_carry_only_an_app_action_under_shift) {
+    for (const synth::EncoderShiftedJob job :
+         {synth::EncoderShiftedJob::SceneBlend, synth::EncoderShiftedJob::TempoBpm,
+          synth::EncoderShiftedJob::AppAction}) {
+        MidiControllerSlot slot = MakeGenericSlot("shifted push");
+        slot.config.encoderInput = synth::EncoderMidiInConfig{};
+        slot.config.encoderInput->pushes.push_back(
+            {.control = {.channel = 0, .cc = 0}, .slotIx = 0, .position = 0, .shiftedJob = job,
+             .shiftedAppAction = job == synth::EncoderShiftedJob::AppAction ? "app.page" : ""});
+        std::string reason;
+        const bool valid = synth::SlotValidForKind(slot, &reason);
+        REQUIRE_TRUE(valid == (job == synth::EncoderShiftedJob::AppAction));
+        REQUIRE_TRUE(valid == reason.empty());
+    }
+}
+
 TEST_CASE(HoldDrillDrillsAShiftedTurnWhileBothAreHeld) {
     synth::MessageInBus bus(nullptr, 16);
     auto config = MakeShiftedEncoderProfileConfig(synth::EncoderMode::Signed7Bit);

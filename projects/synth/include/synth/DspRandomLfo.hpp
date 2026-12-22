@@ -91,6 +91,16 @@ public:
         m_output = m_source;
     }
 
+    // Rests at `value`: done, with the next round waiting at and gliding
+    // from it.
+    void Rest(float value) {
+        m_state = State::Done;
+        m_currentStateProgress = 0.0;
+        m_source = value;
+        m_target = value;
+        m_output = value;
+    }
+
     float Process(const VoiceInput& input) {
         switch (m_state) {
         case State::Waiting:
@@ -321,6 +331,17 @@ public:
             SampleAndResetRound(input);
         } else {
             m_roundElapsedSamples += 1.0;
+        }
+    }
+
+    // Each voice rests at its own uniform draw from this LFO's stream, so
+    // the next round waits at and glides from there rather than from 0.
+    // Called before the first Process(); a seeded LFO draws the same values.
+    void DrawRestingValues() {
+        for (std::size_t voice = 0; voice < VoiceCount; ++voice) {
+            const float value = m_draws.Uniform01();
+            ValidateUniformDraw(value);
+            m_voices[voice].Rest(value);
         }
     }
 

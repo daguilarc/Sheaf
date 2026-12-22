@@ -2,6 +2,7 @@
 #include "synth/DspBuffers.hpp"
 #include "synth/DspConstant.hpp"
 #include "synth/DspDegrade.hpp"
+#include "synth/DspEngineRate.hpp"
 #include "synth/DspFilters.hpp"
 #include "synth/DspMath.hpp"
 #include "synth/DspMetering.hpp"
@@ -1729,6 +1730,42 @@ TEST_CASE(ganged_random_lfo_fixed_seed_is_reproducible) {
     }
 }
 
+// Resting values drawn before the first round are where that round waits
+// and what it glides from; the same seed draws the same values, and each
+// voice rests at its own draw.
+TEST_CASE(ganged_random_lfo_first_round_starts_from_drawn_resting_values) {
+    const synth::GangedRandomLfoInput input{
+        .waiting = {.muSeconds = 0.1, .sigmaSeconds = 0.02, .internalSigmaHz = 0.5},
+        .moving = {.muSeconds = 0.1, .sigmaSeconds = 0.02, .internalSigmaHz = 0.5},
+        .targetInternalSigma = 0.1f,
+    };
+    std::vector<float> starts;
+    for (std::uint32_t seed = 1; seed <= 8; ++seed) {
+        synth::GangedRandomLfoProcessor<2> lfo{seed};
+        synth::GangedRandomLfoProcessor<2> twin{seed};
+        lfo.Prepare(48000.0);
+        twin.Prepare(48000.0);
+        lfo.DrawRestingValues();
+        twin.DrawRestingValues();
+        const float rest = lfo.Output(0);
+        REQUIRE_TRUE(rest > 0.0f && rest <= 1.0f);
+        REQUIRE_TRUE(twin.Output(0) == rest);
+        REQUIRE_TRUE(twin.Output(1) == lfo.Output(1));
+        REQUIRE_TRUE(lfo.Output(1) != rest);
+
+        lfo.Process(input);
+        lfo.PublishUiState();
+        synth::GangedRandomLfoSnapshot<2> snapshot;
+        REQUIRE_TRUE(lfo.ReadSnapshot(snapshot));
+        REQUIRE_TRUE(snapshot.voices[0].state == synth::GangedRandomLfoVoice::State::Waiting);
+        REQUIRE_TRUE(snapshot.voices[0].source == rest);
+        REQUIRE_TRUE(lfo.Output(0) == rest);
+        starts.push_back(rest);
+    }
+    std::sort(starts.begin(), starts.end());
+    REQUIRE_TRUE(std::adjacent_find(starts.begin(), starts.end()) == starts.end());
+}
+
 TEST_CASE(default_random_lfo_draw_source_supports_zero_sigma) {
     synth::DefaultRandomDrawSource draws{123u};
     REQUIRE_NEAR(draws.Normal(0.75, 0.0), 0.75, 0.0);
@@ -2979,6 +3016,275 @@ TEST_CASE(classic_svf_state_access_and_recovery_contract) {
     REQUIRE_TRUE(filter.StateFinite());
     REQUIRE_TRUE(filter.StateMagnitude() == 0.0f);
     REQUIRE_TRUE(filter.Process({0.0f, 0.01f, 2.0f, 0.0f}) == 0.0f);
+}
+
+// ---- Engine rate converter (Frogg3rs loop-page task 1b.3) ----
+// Above 48 kHz the engine runs at the host rate divided by the smallest power
+// of two that brings it to 48 kHz or below, converted at the edges.
+
+namespace engine_rate_test {
+
+constexpr double kPi = 3.14159265358979323846;
+
+struct Run {
+    std::vector<float> in;
+    std::vector<float> outL;
+    std::vector<float> outR;
+    std::size_t engineFrames = 0;
+    std::size_t largestEngineCall = 0;
+};
+
+// Feeds `in` through the converter in blocks cycling through `blocks`, with an
+// engine that writes `engine(index, input)` to both outputs.
+template <typename EngineFn>
+Run Drive(synth::EngineRateConverter& converter, const std::vector<float>& in,
+          const std::vector<std::size_t>& blocks, EngineFn engine) {
+    Run run;
+    run.in = in;
+    run.outL.assign(in.size(), std::nanf(""));
+    run.outR.assign(in.size(), std::nanf(""));
+    std::size_t engineIndex = 0;
+    std::size_t at = 0;
+    std::size_t b = 0;
+    while (at < in.size()) {
+        const std::size_t frames = std::min(blocks[b++ % blocks.size()], in.size() - at);
+        const float* inputs[1] = {in.data() + at};
+        float* outputs[2] = {run.outL.data() + at, run.outR.data() + at};
+        converter.Process(inputs, 1, outputs, 2, frames,
+            [&](const float* const* ein, int nIn, float* const* eout, int nOut, std::size_t n) {
+                REQUIRE_TRUE(nIn == 1);
+                REQUIRE_TRUE(nOut == 2);
+                for (std::size_t i = 0; i < n; ++i) {
+                    const float v = engine(engineIndex + i, ein[0][i]);
+                    eout[0][i] = v;
+                    eout[1][i] = v;
+                }
+                engineIndex += n;
+                run.engineFrames += n;
+                run.largestEngineCall = std::max(run.largestEngineCall, n);
+            });
+        at += frames;
+    }
+    return run;
+}
+
+std::vector<float> Sine(double hz, double rate, std::size_t n, double amplitude) {
+    std::vector<float> v(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        v[i] = static_cast<float>(amplitude * std::sin(2.0 * kPi * hz * static_cast<double>(i) / rate));
+    }
+    return v;
+}
+
+}  // namespace engine_rate_test
+
+TEST_CASE(engine_rate_divider_is_the_smallest_power_of_two_reaching_48k) {
+    REQUIRE_TRUE(synth::EngineRateDivider(0.0) == 1);
+    REQUIRE_TRUE(synth::EngineRateDivider(-96000.0) == 1);
+    REQUIRE_TRUE(synth::EngineRateDivider(44100.0) == 1);
+    REQUIRE_TRUE(synth::EngineRateDivider(48000.0) == 1);
+    REQUIRE_TRUE(synth::EngineRateDivider(48000.5) == 2);
+    REQUIRE_TRUE(synth::EngineRateDivider(88200.0) == 2);
+    REQUIRE_TRUE(synth::EngineRateDivider(96000.0) == 2);
+    REQUIRE_TRUE(synth::EngineRateDivider(176400.0) == 4);
+    REQUIRE_TRUE(synth::EngineRateDivider(192000.0) == 4);
+    REQUIRE_TRUE(synth::EngineRateDivider(384000.0) == 8);
+    REQUIRE_TRUE(synth::EngineRateDivider(768000.0) == synth::kEngineRateMaxDivider);
+}
+
+TEST_CASE(engine_rate_at_48k_and_below_passes_through_untouched) {
+    for (const double rate : {44100.0, 48000.0}) {
+        synth::EngineRateConverter converter;
+        converter.Prepare(rate, 256);
+        REQUIRE_TRUE(converter.Divider() == 1);
+        REQUIRE_TRUE(converter.EngineRate() == rate);
+        REQUIRE_TRUE(converter.OutputLatencyHostSamples() == 0);
+        REQUIRE_TRUE(converter.RoundTripLatencyHostSamples() == 0);
+        const auto in = engine_rate_test::Sine(997.0, rate, 4000, 0.7);
+        const auto run = engine_rate_test::Drive(converter, in, {256, 37, 1, 511},
+            [](std::size_t, float x) { return x * 0.5f; });
+        REQUIRE_TRUE(run.engineFrames == in.size());
+        for (std::size_t i = 0; i < in.size(); ++i) {
+            REQUIRE_TRUE(run.outL[i] == in[i] * 0.5f);
+            REQUIRE_TRUE(run.outR[i] == in[i] * 0.5f);
+        }
+    }
+}
+
+TEST_CASE(engine_rate_switched_off_keeps_the_host_rate) {
+    synth::EngineRateConverter converter;
+    converter.Prepare(192000.0, 256, false);
+    REQUIRE_TRUE(converter.Divider() == 1);
+    REQUIRE_TRUE(converter.EngineRate() == 192000.0);
+    REQUIRE_TRUE(converter.MaxEngineFrames() == 256);
+    REQUIRE_TRUE(converter.OutputLatencyHostSamples() == 0);
+}
+
+TEST_CASE(engine_rate_runs_the_engine_at_the_reduced_rate_for_any_block_size) {
+    for (const double rate : {88200.0, 96000.0, 176400.0, 192000.0, 384000.0}) {
+        synth::EngineRateConverter converter;
+        converter.Prepare(rate, 512);
+        const std::size_t n = synth::EngineRateDivider(rate);
+        REQUIRE_TRUE(converter.Divider() == n);
+        REQUIRE_TRUE(converter.EngineRate() == rate / static_cast<double>(n));
+        REQUIRE_TRUE(converter.EngineRate() <= synth::kEngineRateCeilingHz);
+        const std::vector<float> in(20011, 0.25f);
+        // 1300 is larger than the prepared 512 frames: the converter must cope.
+        const auto run = engine_rate_test::Drive(converter, in, {1, 37, 512, 3, 255, 1300},
+            [](std::size_t, float x) { return x; });
+        REQUIRE_TRUE(run.engineFrames == in.size() / n);
+        REQUIRE_TRUE(run.largestEngineCall <= converter.MaxEngineFrames());
+        for (std::size_t i = 0; i < in.size(); ++i) {
+            REQUIRE_TRUE(std::isfinite(run.outL[i]));
+            REQUIRE_TRUE(std::isfinite(run.outR[i]));
+        }
+    }
+}
+
+TEST_CASE(engine_rate_round_trip_is_a_pure_delay_in_the_passband) {
+    for (const double rate : {96000.0, 192000.0}) {
+        synth::EngineRateConverter converter;
+        converter.Prepare(rate, 256);
+        const std::size_t delay = converter.RoundTripLatencyHostSamples();
+        REQUIRE_TRUE(delay > 0);
+        for (const double hz : {100.0, 1000.0, 10000.0, 20000.0}) {
+            converter.Prepare(rate, 256);
+            const auto in = engine_rate_test::Sine(hz, rate, 30000, 0.5);
+            const auto run = engine_rate_test::Drive(converter, in, {256, 41, 7},
+                [](std::size_t, float x) { return x; });
+            double worst = 0.0;
+            for (std::size_t i = delay + 4000; i < in.size(); ++i) {
+                worst = std::max(worst, std::fabs(static_cast<double>(run.outL[i]) - in[i - delay]));
+            }
+            // 0.0005 against a 0.5 tone is -60 dB of error, passband ripple included.
+            RequireNear(worst, 0.0, 0.0005, "round-trip error");
+        }
+    }
+}
+
+TEST_CASE(engine_rate_output_latency_places_an_engine_impulse_exactly) {
+    for (const double rate : {96000.0, 192000.0}) {
+        synth::EngineRateConverter converter;
+        converter.Prepare(rate, 256);
+        const std::size_t n = converter.Divider();
+        const std::size_t latency = converter.OutputLatencyHostSamples();
+        REQUIRE_TRUE(latency > 0);
+        constexpr std::size_t kImpulseAt = 500;
+        const std::vector<float> in(8000, 0.0f);
+        const auto run = engine_rate_test::Drive(converter, in, {256, 13},
+            [](std::size_t index, float) { return index == kImpulseAt ? 1.0f : 0.0f; });
+        std::size_t peak = 0;
+        for (std::size_t i = 0; i < run.outL.size(); ++i) {
+            if (std::fabs(run.outL[i]) > std::fabs(run.outL[peak])) {
+                peak = i;
+            }
+        }
+        REQUIRE_TRUE(peak == kImpulseAt * n + latency);
+    }
+}
+
+TEST_CASE(engine_rate_input_above_the_engine_band_does_not_alias) {
+    synth::EngineRateConverter converter;
+    converter.Prepare(96000.0, 256);
+    const auto in = engine_rate_test::Sine(40000.0, 96000.0, 30000, 1.0);
+    double energy = 0.0;
+    std::size_t counted = 0;
+    engine_rate_test::Drive(converter, in, {256},
+        [&](std::size_t index, float x) {
+            if (index > 2000) {
+                energy += static_cast<double>(x) * x;
+                ++counted;
+            }
+            return 0.0f;
+        });
+    REQUIRE_TRUE(counted > 0);
+    const double rms = std::sqrt(energy / static_cast<double>(counted));
+    // -80 dB below the full-scale tone.
+    REQUIRE_TRUE(rms < 1.0e-4);
+}
+
+TEST_CASE(engine_rate_output_never_exceeds_full_scale) {
+    // The interpolator overshoots a full-scale square wave; the engine's own
+    // output never leaves [-1, 1], and neither may the host's.
+    for (const double rate : {96000.0, 192000.0}) {
+        synth::EngineRateConverter converter;
+        converter.Prepare(rate, 256);
+        const std::vector<float> in(20000, 0.0f);
+        const auto run = engine_rate_test::Drive(converter, in, {256},
+            [](std::size_t index, float) { return (index / 20) % 2 == 0 ? 1.0f : -1.0f; });
+        float peak = 0.0f;
+        for (std::size_t i = 0; i < run.outL.size(); ++i) {
+            peak = std::max({peak, std::fabs(run.outL[i]), std::fabs(run.outR[i])});
+        }
+        REQUIRE_TRUE(peak <= 1.0f);
+        REQUIRE_TRUE(peak > 0.99f);
+    }
+}
+
+TEST_CASE(engine_rate_repeats_the_stereo_pair_on_extra_outputs) {
+    // Apps that opt in repeat L/R across extra device channels, as Frogg3rs
+    // does; the converted pair must reach them too, not silence.
+    synth::EngineRateConverter converter;
+    converter.Prepare(96000.0, 256);
+    const std::vector<float> in(256, 0.0f);
+    std::vector<std::vector<float>> out(4, std::vector<float>(256, std::nanf("")));
+    float* outputs[4] = {out[0].data(), out[1].data(), out[2].data(), out[3].data()};
+    const float* inputs[1] = {in.data()};
+    for (int block = 0; block < 20; ++block) {
+        converter.Process(inputs, 1, outputs, 4, 256,
+            [](const float* const*, int, float* const* eout, int nOut, std::size_t n) {
+                REQUIRE_TRUE(nOut == 2);
+                for (std::size_t i = 0; i < n; ++i) {
+                    eout[0][i] = 0.5f;
+                    eout[1][i] = -0.25f;
+                }
+            });
+    }
+    for (std::size_t i = 0; i < 256; ++i) {
+        REQUIRE_TRUE(out[2][i] == out[0][i]);
+        REQUIRE_TRUE(out[3][i] == out[1][i]);
+    }
+    RequireNear(out[2][255], 0.5, 1.0e-4, "third channel carries left");
+}
+
+TEST_CASE(engine_rate_reports_where_each_chunk_of_an_oversized_block_starts) {
+    synth::EngineRateConverter converter;
+    converter.Prepare(96000.0, 256);
+    const std::vector<float> in(700, 0.0f);
+    std::vector<float> l(700), r(700);
+    const float* inputs[1] = {in.data()};
+    float* outputs[2] = {l.data(), r.data()};
+    std::vector<std::size_t> offsets;
+    converter.Process(inputs, 1, outputs, 2, 700,
+        [&](const float* const*, int, float* const*, int, std::size_t) {
+            offsets.push_back(converter.CurrentChunkHostOffset());
+        });
+    REQUIRE_TRUE(offsets.size() == 3);
+    REQUIRE_TRUE(offsets[0] == 0);
+    REQUIRE_TRUE(offsets[1] == 256);
+    REQUIRE_TRUE(offsets[2] == 512);
+}
+
+TEST_CASE(engine_rate_processing_performs_no_dynamic_allocation) {
+    synth::EngineRateConverter converter;
+    converter.Prepare(192000.0, 256);
+    const std::vector<float> in(256, 0.1f);
+    std::vector<float> l(256), r(256);
+    const float* inputs[1] = {in.data()};
+    float* outputs[2] = {l.data(), r.data()};
+    allocation_probe::count.store(0, std::memory_order_relaxed);
+    allocation_probe::enabled.store(true, std::memory_order_release);
+    for (int block = 0; block < 200; ++block) {
+        converter.Process(inputs, 1, outputs, 2, 256 - static_cast<std::size_t>(block % 7),
+            [](const float* const* ein, int, float* const* eout, int, std::size_t n) {
+                for (std::size_t i = 0; i < n; ++i) {
+                    eout[0][i] = ein[0][i];
+                    eout[1][i] = ein[0][i];
+                }
+            });
+    }
+    allocation_probe::enabled.store(false, std::memory_order_release);
+    REQUIRE_TRUE(allocation_probe::count.load(std::memory_order_relaxed) == 0);
 }
 
 int main() {

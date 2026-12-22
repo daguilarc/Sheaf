@@ -1,5 +1,6 @@
 #pragma once
 
+#include "synth/EngineRateHost.hpp"
 #include "synth/Engine.hpp"
 #include "synth/RuntimeMainComponent.hpp"
 #include "synth/browser/BrowserCommandBuffer.hpp"
@@ -456,7 +457,8 @@ public:
         if (blockSize > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
             throw std::out_of_range("browser block size exceeds engine range");
         }
-        engine_.Prepare(sampleRate, static_cast<int>(blockSize));
+        engineRate_.Prepare(sampleRate, blockSize, engine_.Config().reduceEngineRateAbove48k);
+        engine_.Prepare(engineRate_.EngineRate(), static_cast<int>(engineRate_.MaxEngineFrames()));
         services_.RecordAudioNegotiation(sampleRate, blockSize);
     }
 
@@ -677,7 +679,7 @@ public:
         block.numOutputChannels = outputs == nullptr ? 0 : outputChannels;
         block.numFrames = frames;
         block.numRequestedInputChannels = static_cast<int>(AudioInputChannels());
-        engine_.ProcessBlock(block, timestampMicros);
+        synth::ProcessAtEngineRate(engineRate_, engine_, block, timestampMicros);
     }
 
     bool ProcessAudioWorkletPlanarBlock(
@@ -703,7 +705,7 @@ public:
                 AudioOutputChannels(),
                 timestampMicros,
                 [this](synth::AudioBlock& block, std::uint64_t timestamp) {
-                    engine_.ProcessBlock(block, timestamp);
+                    synth::ProcessAtEngineRate(engineRate_, engine_, block, timestamp);
                 });
             if (processed) {
                 audioWorkletBlockCount_.fetch_add(1, std::memory_order_acq_rel);
@@ -1084,6 +1086,7 @@ private:
     AudioWorkletDeadlineMeter audioWorkletDeadlineMeter_;
     const std::size_t requestedAudioInputChannels_ = StaticAudioInputChannels();
     synth::Engine<App> engine_;
+    synth::EngineRateConverter engineRate_;
     BrowserMidiBridge<synth::Engine<App>> midiBridge_;
     // The devices JS most recently submitted through SubmitAudioDevices,
     // stored beside midiBridge_ the same way its own submitted list lives on

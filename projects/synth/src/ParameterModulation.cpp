@@ -1229,6 +1229,7 @@ void Parameter::ResetLocalForReuse(ParameterId id, ParameterConfig config) {
     }
     id_ = id;
     config_ = std::move(config);
+    hasControllerColor_.store(false, std::memory_order_release);
     recursionDepth_ = 0;
     localViewPinCount_ = 0;
     const float defaultValue = ClampToRange(config_.defaultValue, config_.range);
@@ -1287,6 +1288,7 @@ void Parameter::UIState::SetDisconnected(std::uint64_t processedEpoch) {
     rawKnobValue.store(0.0f, std::memory_order_relaxed);
     processedAbsoluteEpoch.store(processedEpoch, std::memory_order_relaxed);
     baseColor.Store(Color::Off);
+    controllerColor.Store(Color::Off);
     visualizer.store(nullptr, std::memory_order_relaxed);
     shortName.store(nullptr, std::memory_order_relaxed);
     voiceCount.store(0, std::memory_order_relaxed);
@@ -1386,6 +1388,7 @@ void Parameter::PopulateUIState(UIState& state, const SceneState& scene,
     state.rawKnobValue.store(ClampToRange(ComputeRawCenter(scene), config_.range), std::memory_order_relaxed);
     state.processedAbsoluteEpoch.store(processedAbsoluteEpoch, std::memory_order_relaxed);
     state.baseColor.Store(config_.baseColor);
+    state.controllerColor.Store(ControllerColor());
     state.visualizer.store(config_.visualizer, std::memory_order_relaxed);
     state.shortName.store(config_.shortName.c_str(), std::memory_order_relaxed);
     state.voiceCount.store(voices, std::memory_order_relaxed);

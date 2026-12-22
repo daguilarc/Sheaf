@@ -804,7 +804,13 @@ void EncoderMidiInProcessor::Process(const BasicMidi& midi) {
         const bool isPress = midi.IsCC() ? midi.GetValue() != 0
                                         : midi.Status() == BasicMidi::kStatusNote && midi.GetValue() > 0;
         if (isPress) {
-            Push(MessageIn::ParamPush(NextTimestamp(), mapping->slotIx, mapping->position));
+            // A push's one shifted job is an app action, sent on the press
+            // as a side button's shifted press is (Frogg3rs R46).
+            if (shift_ != nullptr && shift_->held && mapping->shiftedJob == EncoderShiftedJob::AppAction) {
+                Push(MessageIn::AppAction(NextTimestamp(), mapping->shiftedAppActionIx, 0.0f));
+            } else {
+                Push(MessageIn::ParamPush(NextTimestamp(), mapping->slotIx, mapping->position));
+            }
         }
         return;
     }
@@ -1609,7 +1615,7 @@ std::optional<MidiOutProcessor::CellSnapshot> MidiOutProcessor::LoadCellSnapshot
         snapshot.connected = state.connected.load(std::memory_order_relaxed);
         snapshot.bipolar = state.bipolar.load(std::memory_order_relaxed);
         snapshot.voiceCount = std::min(state.voiceCount.load(std::memory_order_relaxed), state.voiceCapacity);
-        snapshot.baseColor = state.baseColor.Load(std::memory_order_relaxed);
+        snapshot.baseColor = state.controllerColor.Load(std::memory_order_relaxed);
         if (snapshot.voiceCount > 0) {
             snapshot.value = state.values[0].load(std::memory_order_relaxed);
             snapshot.indicatorColor = state.indicatorColors[0].Load(std::memory_order_relaxed);
@@ -3751,8 +3757,10 @@ bool ProfileConfigValidForKind(MidiProfileKind kind, const MidiControllerProfile
             }
         }
         for (const EncoderMidiMapping& mapping : config.encoderInput->pushes) {
-            if (mapping.shiftedJob != EncoderShiftedJob::None) {
-                return Fail(reason, "encoder pushes must not carry a shifted job");
+            // A push has no amount for the scene blend or the tempo; an app
+            // action is the one shifted job it may carry.
+            if (mapping.shiftedJob != EncoderShiftedJob::None && mapping.shiftedJob != EncoderShiftedJob::AppAction) {
+                return Fail(reason, "an encoder push's only shifted job is an app action");
             }
         }
     }

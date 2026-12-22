@@ -41,8 +41,11 @@ theorem coverage_bounds (targets q r : Nat) (hq : q < 4) (hr : r < targets + 1) 
   unfold coverageCount
   omega
 
-theorem eightyfour_dense_coverage (r : Nat) (hr : r < 85) :
-    63 ≤ coverageCount 84 3 r ∧ coverageCount 84 3 r ≤ 84 := by
+-- Frogg3rs' Randomize All reaches 96 targets: the six pages' 84 parameters
+-- and LooP's Speed, Crispy and Pull on four loops. Its densest quartile
+-- covers at least three quarters of them.
+theorem ninetysix_dense_coverage (r : Nat) (hr : r < 97) :
+    72 ≤ coverageCount 96 3 r ∧ coverageCount 96 3 r ≤ 96 := by
   unfold coverageCount count
   omega
 

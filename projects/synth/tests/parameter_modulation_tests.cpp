@@ -8253,6 +8253,7 @@ void PublishEncoderCellAt(synth::ParameterManager::UIState& ui, std::size_t slot
     cell.rawKnobValue.store(rawValue, std::memory_order_relaxed);
     cell.processedAbsoluteEpoch.store(processedEpoch, std::memory_order_relaxed);
     cell.baseColor.Store(baseColor, std::memory_order_relaxed);
+    cell.controllerColor.Store(baseColor, std::memory_order_relaxed);
     cell.indicatorColors[0].Store(indicatorColor, std::memory_order_relaxed);
     cell.revision.store((revision | 1u) + 1u, std::memory_order_release);
 }
@@ -10378,6 +10379,7 @@ TEST_CASE(twister_output_skips_unstable_snapshot_without_cache_update) {
     ui.slots[0].cells[0].voiceCount.store(1);
     ui.slots[0].cells[0].values[0].store(0.25f);
     ui.slots[0].cells[0].baseColor.Store(synth::Color::Red);
+    ui.slots[0].cells[0].controllerColor.Store(synth::Color::Red);
     ui.slots[0].cells[0].indicatorColors[0].Store(synth::Color::Cyan);
 
     FakeMidiSink sink;
@@ -10398,6 +10400,7 @@ TEST_CASE(twister_output_skips_unstable_snapshot_without_cache_update) {
     stableCell.voiceCount.store(1);
     stableCell.values[0].store(0.25f);
     stableCell.baseColor.Store(synth::Color::Red);
+    stableCell.controllerColor.Store(synth::Color::Red);
     stableCell.indicatorColors[0].Store(synth::Color::Cyan);
     processor.Process();
     sender.FlushForTests(std::chrono::milliseconds(500));
@@ -10443,6 +10446,7 @@ TEST_CASE(twister_output_blanks_mapped_encoder_beyond_visible_cell_capacity_with
     liveCell.voiceCount.store(1);
     liveCell.values[0].store(0.5f);
     liveCell.baseColor.Store(synth::Color::Green);
+    liveCell.controllerColor.Store(synth::Color::Green);
     liveCell.indicatorColors[0].Store(synth::Color::Cyan);
 
     FakeMidiSink sink;
@@ -10488,6 +10492,7 @@ TEST_CASE(twister_output_ignores_unmapped_encoder_without_blanking) {
     mappedCell.voiceCount.store(1);
     mappedCell.values[0].store(0.5f);
     mappedCell.baseColor.Store(synth::Color::Green);
+    mappedCell.controllerColor.Store(synth::Color::Green);
     mappedCell.indicatorColors[0].Store(synth::Color::Cyan);
 
     FakeMidiSink sink;
@@ -10516,6 +10521,7 @@ TEST_CASE(twister_output_uses_full_brightness_for_connected_cells) {
     cell.voiceCount.store(1);
     cell.values[0].store(0.25f);
     cell.baseColor.Store(synth::Color::Red);
+    cell.controllerColor.Store(synth::Color::Red);
     cell.indicatorColors[0].Store(synth::Color::Cyan);
 
     FakeMidiSink sink;
@@ -10534,6 +10540,77 @@ TEST_CASE(twister_output_uses_full_brightness_for_connected_cells) {
     REQUIRE_TRUE(sink.sent[1].GetValue() == 47);
     REQUIRE_TRUE(sink.sent[2].Channel() == 5);
     REQUIRE_TRUE(sink.sent[2].GetValue() == 95);
+}
+
+// An application can show a parameter in another colour on controllers
+// only: the Twister's colour message carries it, the screen keeps the
+// parameter's own colour, and clearing it brings the parameter's colour back.
+TEST_CASE(twister_output_shows_a_parameters_controller_colour_and_the_screen_keeps_its_own) {
+    synth::ParameterManager manager;
+    auto& group = manager.CreateGroup({
+        .numVoices = 1,
+        .numScenes = 1,
+        .maxParameters = 2,
+        .processLiteAlpha = 1.0f,
+        .targetCenterAlpha = 1.0f,
+    });
+    auto& shown = manager.CreateParameter(group, {.name = "Speed", .defaultValue = 0.25f,
+                                                  .baseColor = synth::Color::Yellow,
+                                                  .indicatorColors = {synth::Color::Yellow}});
+    auto& other = manager.CreateParameter(group, {.name = "Crispy", .defaultValue = 0.0f,
+                                                  .baseColor = synth::Color::Yellow,
+                                                  .indicatorColors = {synth::Color::Yellow}});
+    auto& bank = manager.CreateBank();
+    bank.AddMapping(10, shown);
+    bank.AddMapping(11, other);
+    auto& slot = manager.CreateBankSlot();
+    slot.AddPhysicalEncoder(10);
+    slot.AddPhysicalEncoder(11);
+    slot.SelectBank(&bank);
+    for (synth::Parameter* parameter : {&shown, &other}) {
+        parameter->Compute(manager.Scene());
+        parameter->ProcessLite();
+    }
+    auto ui = manager.CreateUIState();
+
+    FakeMidiSink sink;
+    synth::MidiSender sender;
+    sender.SetSink(0, &sink);
+    sender.Start();
+    auto config = synth::EncoderMidiOutConfig::TwisterDefault(0);
+    config.KeepFirstPositions(2);
+    synth::TwisterMidiOutProcessor processor(config, &sender, ui.get());
+    // The last colour message (channel 1) sent for each encoder, by CC.
+    const auto colourSent = [&](std::uint8_t cc) {
+        std::optional<std::uint8_t> value;
+        for (const synth::BasicMidi& message : sink.sent) {
+            if (message.Status() == synth::BasicMidi::kStatusCC && message.Channel() == 1 && message.GetCC() == cc) {
+                value = message.GetValue();
+            }
+        }
+        return value;
+    };
+    const auto publishAndSend = [&] {
+        manager.PopulateUIState(*ui);
+        processor.Process();
+        sender.FlushForTests(std::chrono::milliseconds(500));
+    };
+
+    publishAndSend();
+    REQUIRE_TRUE(colourSent(0) == synth::ColorToTwister(synth::Color::Yellow));
+    REQUIRE_TRUE(colourSent(1) == synth::ColorToTwister(synth::Color::Yellow));
+
+    shown.SetControllerColor(synth::Color::Red);
+    publishAndSend();
+    REQUIRE_TRUE(colourSent(0) == synth::ColorToTwister(synth::Color::Red));
+    REQUIRE_TRUE(colourSent(1) == synth::ColorToTwister(synth::Color::Yellow));
+    REQUIRE_TRUE(synth::ui::EncoderDrawStateFromParameter(ui->slots[0].cells[0]).baseColor == synth::Color::Yellow);
+
+    shown.ClearControllerColor();
+    publishAndSend();
+    sender.Stop();
+    REQUIRE_TRUE(colourSent(0) == synth::ColorToTwister(synth::Color::Yellow));
+    REQUIRE_TRUE(colourSent(1) == synth::ColorToTwister(synth::Color::Yellow));
 }
 
 TEST_CASE(wrld_bldr_output_sends_value_and_source_derived_sysex) {
@@ -10707,6 +10784,7 @@ TEST_CASE(twister_output_resends_a_declined_value_on_the_next_pass_and_nothing_j
     cell.voiceCount.store(1);
     cell.values[0].store(0.25f);
     cell.baseColor.Store(synth::Color::Red);
+    cell.controllerColor.Store(synth::Color::Red);
     cell.indicatorColors[0].Store(synth::Color::Cyan);
 
     FakeMidiSink sink;
@@ -10760,6 +10838,7 @@ TEST_CASE(twister_output_pins_bytes_through_a_value_change_and_a_disconnect) {
     cell.voiceCount.store(1);
     cell.values[0].store(0.25f);
     cell.baseColor.Store(synth::Color::Red);
+    cell.controllerColor.Store(synth::Color::Red);
     cell.indicatorColors[0].Store(synth::Color::Cyan);
 
     FakeMidiSink sink;
@@ -10838,6 +10917,7 @@ TEST_CASE(the_other_five_output_processors_resend_a_declined_message_on_the_next
         cell.voiceCount.store(1);
         cell.values[0].store(0.5f);
         cell.baseColor.Store(synth::Color::Red);
+        cell.controllerColor.Store(synth::Color::Red);
         cell.indicatorColors[0].Store(synth::Color::Cyan);
 
         FakeMidiSink primerSink;
@@ -10859,6 +10939,7 @@ TEST_CASE(the_other_five_output_processors_resend_a_declined_message_on_the_next
 
         cell.revision.store(4);
         cell.baseColor.Store(synth::Color::Green);
+        cell.controllerColor.Store(synth::Color::Green);
         cell.indicatorColors[0].Store(synth::Color::Yellow);
 
         processor.Process();
@@ -11012,6 +11093,7 @@ TEST_CASE(the_other_five_output_processors_do_not_resend_an_unchanged_value) {
         cell.voiceCount.store(1);
         cell.values[0].store(0.5f);
         cell.baseColor.Store(synth::Color::Red);
+        cell.controllerColor.Store(synth::Color::Red);
         cell.indicatorColors[0].Store(synth::Color::Cyan);
 
         FakeMidiSink sink;
@@ -11032,6 +11114,7 @@ TEST_CASE(the_other_five_output_processors_do_not_resend_an_unchanged_value) {
 
         cell.revision.store(4);
         cell.baseColor.Store(synth::Color::Green);
+        cell.controllerColor.Store(synth::Color::Green);
         processor.Process();
         sender.FlushForTests(std::chrono::milliseconds(500));
         REQUIRE_TRUE(sink.sent.size() == 4);

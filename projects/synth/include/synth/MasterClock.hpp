@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 
@@ -317,6 +318,19 @@ public:
         return outputSchedulingHorizonMicros_;
     }
 
+    // An application that bends its own beat away from this clock (Frogg3rs'
+    // LooP loops leading the tempo) hands over the offset in quarter notes
+    // and the rate ratio of its bent beat, at a block's end, so the MIDI
+    // clock sent from the next block follows that beat instead of drifting
+    // from it. An offset of 0 and a ratio of 1, the defaults, leave the
+    // output exactly as it was. Only the running transport's phase is bent.
+    void SetOutputBend(double offsetQuarterNotes, double ratio) noexcept {
+        if (std::isfinite(offsetQuarterNotes) && std::isfinite(ratio) && ratio > 0.0) {
+            outputBendOffset_ = offsetQuarterNotes;
+            outputBendRatio_ = ratio;
+        }
+    }
+
     bool SetTempoBpm(double bpm) noexcept;
     // Authority tempo is deliberately uncorrected. During external recovery,
     // QuarterNotesPerSample() may additionally contain bounded phase correction.
@@ -479,6 +493,8 @@ private:
     int detectorPpqn_ = 24;
     bool prepared_ = false;
     bool hasCurrentPlan_ = false;
+    double outputBendOffset_ = 0.0;
+    double outputBendRatio_ = 1.0;
 };
 
 } // namespace synth

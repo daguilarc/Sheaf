@@ -545,6 +545,9 @@ public:
         std::atomic<float> rawKnobValue{0.0f};
         std::atomic<std::uint64_t> processedAbsoluteEpoch{0};
         AtomicColor baseColor;
+        // The colour controllers show for this cell: baseColor unless the
+        // application set a controller colour on the parameter.
+        AtomicColor controllerColor;
         std::atomic<synth::ui::Visualizer*> visualizer{nullptr};
         std::atomic<const char*> shortName{nullptr};
         std::atomic<std::size_t> voiceCount{0};
@@ -569,6 +572,17 @@ public:
     RangeKind Range() const { return config_.range; }
     ModulationTargetKind TargetKind() const { return config_.modulationTargetKind; }
     Color BaseColor() const { return config_.baseColor; }
+    // A colour shown on controllers only, in place of BaseColor(); the
+    // screen keeps BaseColor(). Safe from any thread; published with the
+    // next UI state.
+    void SetControllerColor(Color color) noexcept {
+        controllerColor_.Store(color);
+        hasControllerColor_.store(true, std::memory_order_release);
+    }
+    void ClearControllerColor() noexcept { hasControllerColor_.store(false, std::memory_order_release); }
+    Color ControllerColor() const noexcept {
+        return hasControllerColor_.load(std::memory_order_acquire) ? controllerColor_.Load() : config_.baseColor;
+    }
     Color IndicatorColor(std::size_t voiceIx) const;
     std::size_t SwitchValues() const;
     bool IsSwitch() const;
@@ -740,6 +754,8 @@ private:
     ParameterId id_;
     ParameterGroup& group_;
     ParameterConfig config_;
+    AtomicColor controllerColor_;
+    std::atomic<bool> hasControllerColor_{false};
     ParameterStorageBatch* storageBatch_ = nullptr;
     std::size_t slotIx_ = 0;
     std::size_t storageLocalIx_ = 0;

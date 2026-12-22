@@ -50,6 +50,11 @@ struct RuntimeConfig {
     // as before. Only the page's BUTTON is renamed; its contents are the
     // runtime's.
     std::optional<std::string> audioPageTitle;
+    // Above 48 kHz, runs the engine at the device rate divided by the
+    // smallest power of two that brings it to 48 kHz or below, converting at
+    // the edges (synth/DspEngineRate.hpp). Off means the engine runs at the
+    // device rate, as before.
+    bool reduceEngineRateAbove48k = false;
 };
 
 // Shared JUCE-free validation for RuntimeConfig requests. Throws

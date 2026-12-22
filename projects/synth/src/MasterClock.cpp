@@ -702,15 +702,20 @@ void MasterClock::EnumerateCurrentPlanCrossings() noexcept {
         return;
     }
     const ClockPlanDescriptor& descriptor = currentPlan_.Descriptor();
-    const double phaseStart = descriptor.transportState == ClockTransportState::Running
-        ? descriptor.transportStartQuarterNotes
+    const bool running = descriptor.transportState == ClockTransportState::Running;
+    // SetOutputBend: the application's bent beat, while the transport runs.
+    const double phaseStart = running
+        ? descriptor.transportStartQuarterNotes + outputBendOffset_
         : descriptor.lifetimeStartQuarterNotes;
+    const double quarterNotesPerSample = running
+        ? descriptor.quarterNotesPerSample * outputBendRatio_
+        : descriptor.quarterNotesPerSample;
     std::size_t remainingCandidateIterations = kMaximumCrossingsPerSegment;
     EnumerateAffineCrossings(
         static_cast<double>(descriptor.startSample),
         static_cast<double>(descriptor.endSample),
         phaseStart,
-        descriptor.quarterNotesPerSample,
+        quarterNotesPerSample,
         remainingCandidateIterations);
 }
 

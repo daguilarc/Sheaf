@@ -98,7 +98,7 @@ import Sheaf.OutputFir
 #print axioms Sheaf.Randomization.flattened_count
 #print axioms Sheaf.Randomization.rectangle_quartile
 #print axioms Sheaf.Randomization.coverage_bounds
-#print axioms Sheaf.Randomization.eightyfour_dense_coverage
+#print axioms Sheaf.Randomization.ninetysix_dense_coverage
 #print axioms Sheaf.Randomization.depth_starts_full
 #print axioms Sheaf.Randomization.depth_halves
 #print axioms Sheaf.Randomization.geometric_partial_mass

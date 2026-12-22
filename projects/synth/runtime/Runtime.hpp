@@ -67,6 +67,7 @@
 // synth::MidiConfigViewModel + engine.EditInstrument instead (see the
 // paragraph above and SetMidiProcessorsRebuiltHook's doc comment below).
 
+#include "synth/EngineRateHost.hpp"
 #include "synth/AppConcepts.hpp"
 #include "synth/AsyncLogger.hpp"
 #include "synth/Engine.hpp"
@@ -575,7 +576,7 @@ private:
             .numFrames = static_cast<std::size_t>(numSamples),
             .numRequestedInputChannels = requestedInputChannels,
         };
-        engine_.ProcessBlock(block, NowMicros());
+        synth::ProcessAtEngineRate(engineRate_, engine_, block, NowMicros());
     }
 
 #if JUCE_ANDROID
@@ -650,7 +651,9 @@ private:
         if (device != nullptr) {
             double sampleRate = device->getCurrentSampleRate();
             int blockSize = device->getCurrentBufferSizeSamples();
-            engine_.Prepare(sampleRate, blockSize);
+            engineRate_.Prepare(sampleRate, static_cast<std::size_t>(std::max(0, blockSize)),
+                                engine_.Config().reduceEngineRateAbove48k);
+            engine_.Prepare(engineRate_.EngineRate(), static_cast<int>(engineRate_.MaxEngineFrames()));
             int numInputChannels = device->getActiveInputChannels().countNumberOfSetBits();
             int numOutputChannels = device->getActiveOutputChannels().countNumberOfSetBits();
             // The negotiated count, clamped the same way the callback clamps
@@ -658,7 +661,8 @@ private:
             // moment a device opens rather than only after its first block.
             activeInputChannels_.store(std::clamp(numInputChannels, 0, requestedInputChannels_),
                                        std::memory_order_relaxed);
-            INFO("Audio prepared: %.0f Hz, %d frames, %d in / %d out", sampleRate, blockSize, numInputChannels, numOutputChannels);
+            INFO("Audio prepared: %.0f Hz, %d frames, %d in / %d out, engine at %.0f Hz", sampleRate, blockSize,
+                 numInputChannels, numOutputChannels, engineRate_.EngineRate());
         }
     }
 
@@ -1056,6 +1060,7 @@ private:
     synth::InputRoutingSignal inputRoutingSignal_;
 
     synth::Engine<App> engine_;
+    synth::EngineRateConverter engineRate_;
     synth::RuntimeDataPaths dataPaths_;
     std::optional<synth::RuntimeDataPaths> dataPathsOverride_;
 

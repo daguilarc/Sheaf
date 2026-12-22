@@ -1184,8 +1184,8 @@ std::vector<Field> SystemRowEditableFields(MidiProfileKind kind,
 }
 
 // editableFields for an Individual EncoderMidiMapping turn row (never a
-// push -- ProfileConfigValidForKind refuses a shifted job on one, so pushes
-// keep their own table in BuildSectionRows()/GroupColumnFields()). Factored
+// push -- a push's shifted job, an app action only, is set by a preset and
+// not edited here, so pushes keep their own table in BuildSectionRows()/GroupColumnFields()). Factored
 // out of BuildSectionRows()'s own table so it and GroupColumnFields() share
 // the exact same one, the way system rows already share
 // SystemRowEditableFields above. Shift is included only when the app's
@@ -1199,8 +1199,9 @@ std::vector<Field> EncoderTurnEditableFields(bool shiftOffered) {
 }
 
 // editableFields for an Individual EncoderMidiMapping push row -- never
-// includes ShiftAction (ProfileConfigValidForKind refuses a shifted job on
-// a push, EncoderTurnEditableFields's own comment above). Factored out the
+// includes ShiftAction (a push's shifted app action comes from a preset and
+// is carried through unedited, EncoderTurnEditableFields's own comment
+// above). Factored out the
 // same way, so BuildSectionRows() and GroupColumnFields() share the exact
 // same table instead of each holding their own literal. The number field is
 // Field::Note in place of Field::Cc when the row is Note-addressed, so the

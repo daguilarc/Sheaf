@@ -1846,6 +1846,52 @@ TEST_CASE(acceptance_trace_mapper_output_calculation_reports_normative_maxima) {
               << "\n";
 }
 
+// An application's bent beat (SetOutputBend) moves outgoing MIDI clock with
+// it: no bend changes nothing, a ratio of 2 sends twice the pulses, and an
+// offset moves them by exactly that many quarter notes.
+// `offset` is the bend at the start; while `ratio` is not 1 it grows by
+// (ratio - 1) times each block's quarter notes (0.2 here), as an
+// application bending its beat at that ratio accumulates it.
+std::vector<std::uint64_t> ClockTimesWithBend(double offset, double ratio, bool callBend) {
+    synth::MasterClock clock;
+    auto sink = std::make_unique<FixedScheduledSink<1024>>();
+    clock.SetScheduledMidiEventSink(sink.get());
+    synth::SyncConfig config;
+    config.sendClock = true;
+    config.ppqn = 4;
+    REQUIRE_TRUE(clock.ApplySyncConfig(config));
+    REQUIRE_TRUE(clock.Prepare(100.0, 10));
+    REQUIRE_TRUE(clock.CommitBlock(0, 10, 1'000'000) != nullptr);
+    REQUIRE_TRUE(clock.HandleInternalTransport(synth::ClockTransportCommand::Start));
+    for (std::uint64_t block = 1; block <= 60; ++block) {
+        if (callBend) clock.SetOutputBend(offset, ratio);
+        offset += (ratio - 1.0) * 0.2;
+        REQUIRE_TRUE(clock.CommitBlock(block * 10, 10, 1'000'000 + block * 100'000) != nullptr);
+    }
+    std::vector<std::uint64_t> times;
+    for (std::size_t i = 0; i < sink->Size(); ++i)
+        if ((*sink)[i].kind == synth::ScheduledMidiEventKind::TimingClock) times.push_back((*sink)[i].dueTimeMicros);
+    return times;
+}
+
+TEST_CASE(master_clock_output_follows_an_applications_bent_beat) {
+    const auto plain = ClockTimesWithBend(0.0, 1.0, false);
+    const auto neutral = ClockTimesWithBend(0.0, 1.0, true);
+    REQUIRE_TRUE(!plain.empty());
+    REQUIRE_TRUE(plain == neutral);
+    const auto doubled = ClockTimesWithBend(0.0, 2.0, true);
+    REQUIRE_TRUE(doubled.size() >= 2 * plain.size() - 2 && doubled.size() <= 2 * plain.size() + 2);
+    // 120 BPM at ppqn 4: a pulse every 0.125 s. Half a quarter note of
+    // offset moves the pulses by two pulse periods, so the first pulse lands
+    // 250 ms earlier relative to the unbent stream.
+    const auto shifted = ClockTimesWithBend(0.5, 1.0, true);
+    REQUIRE_TRUE(shifted.size() >= plain.size());
+    std::size_t matched = 0;
+    for (std::uint64_t t : shifted)
+        if (std::find(plain.begin(), plain.end(), t + 250'000) != plain.end()) ++matched;
+    REQUIRE_TRUE(matched + 3 >= plain.size());
+}
+
 int main() {
     int failed = 0;
     for (const auto& test : Registry()) {
